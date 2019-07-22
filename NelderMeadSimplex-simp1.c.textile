@@ -1,0 +1,245 @@
+
+// ===============================================================================================
+// 功能描述:				求無約束條件下n維極值的單純形法
+// input:	d			計算初始單純形的變數
+//			n			問題的維數
+//			lam			收縮係數，一般取0~1
+//			alf			反射係數，一般取1.0
+//			miu			擴張係數，一般取1.2~2.0
+//			x[(n+1)*n]	返回最後單純形的n+1個頂點座標
+//			fx[n+1]		返回最後的單純形的n+1個頂點上的目標函數值
+//			xopt[n+1]	輸入一個單純形的初始結點，前n個分量返回極小值的n個座標，最後一個分量返回極小值
+//			tolerance	控制精度要求
+//			itermax		最大疊代次數
+// output:	itermax		最大疊代次數
+//
+// 日期: 20190722
+// 作者: Jay Hsieh
+// ===============================================================================================
+
+#include<stdio.h>
+#include<stdlib.h>
+#include<math.h>
+#include "simp1.h"
+
+double simf(double* a, int b);
+
+int simp1(double d, int n, double lam, double alf, double miu, double* x, double* fx, double* xopt, double tolerance, int itermax) {
+	int it, i, j, h, l, g;
+	double* xt, * xc, * xe, ft, fc, fe, fg, fh, fl, flag, tmp;
+
+	// 檢查指標是否為空
+	if (x == NULL || fx == NULL || xopt == NULL) {
+		printf("One of the pointer is null\n");
+		return -1;
+	}
+
+	// 分配空間並檢查是否成功
+	xt = (double*)malloc(n * sizeof(double));
+	xc = (double*)malloc(n * sizeof(double));
+	xe = (double*)malloc(n * sizeof(double));
+	if (xt == NULL || xc == NULL || xe == NULL) {
+		free(xt);
+		free(xc);
+		free(xe);
+		printf("memory alloc faile\n");
+		return -1;
+	}
+
+	// 構造初始的單純形
+	for (i = 0; i <= n; i++) {
+		for (j = 0; j < n; j++) {
+			x[i * n + j] = xopt[j];
+		}
+	}
+	for (j = 0; j < n; j++) {
+		x[(j + 1) * n + j] = x[j] + d;
+	}
+
+	// 求出各個頂點上的函數值
+	for (i = 0; i <= n; i++) {
+		fx[i] = (*simf)(&x[i * n], n);
+	}
+
+	// flag用於計算單純形中結點距離
+	flag = 1.0 + tolerance;
+
+	it = 0;
+	while (it++< itermax && flag>tolerance) {
+		fg = fh = fl = fx[0];
+		// h 最壞點; l 最好點; g 次壞點
+		h = l = g = 0;
+
+		/* Step2. 找出最壞點Xh, 次壞點Xg, 最佳點Xl */
+		for (i = 1; i <= n; i++) {
+			if (fx[i] > fg) {
+				// 搜尋最壞點 and 次壞點
+				if (fx[i] > fh) {
+					g = h;
+					h = i;
+				}
+				// 搜尋新次壞點
+				else {
+					g = i;
+				}
+
+				fg = fx[g];
+				fh = fx[h];
+			}
+			// 搜尋最好點
+			else if (fx[i] < fl) {
+				l = i;
+				fl = fx[l];
+			}
+		}
+
+		/* Step3. 求出Xh關於其他n點重心的反射點Xt */
+		for (j = 0; j < n; j++) {
+			// 求重心的n個座標
+			xc[j] = 0.0;
+			for (i = 0; i <= n; i++) {
+				xc[j] += x[i * n + j];
+			}
+
+			tmp = x[h * n + j];
+			// 去除最差點後的平均值
+			xc[j] = (xc[j] - tmp) / n;
+			// 反射點
+			xt[j] = xc[j] + alf * (xc[j] - tmp);
+		}
+
+		/* Step4. (A) f(Xt)<f(Xl), 則說明找到一個不錯的點,此時需要對此點進行擴張 
+					if f(Xe)<f(Xl) then 用Xe取代Xh else 用Xt取代Xh, 防止最優點被排除至單純形之外
+				  (B) f(Xt)<=f(Xg) then 用Xt取代Xh
+				  (C) f(Xt)>f(Xg)
+					if f(Xt)<f(Xh) then 用Xt取代Xh, Xe=Xc+lambda*(Xh-Xc), lambda 為收縮函數, 
+						if f(Xe)>=f(Xh) then 則說明所取的單純形太大, 需要壓縮, Xi = (Xi + Xl)/2 for i=1,...,n else 用Xe取代Xh
+		*/
+		ft = (*simf)(xt, n);
+		if (ft < fx[l]) {
+			// 擴展成 xe
+			for (j = 0; j < n; j++) {
+				xe[j] = xt[j] + miu * (xt[j] - xc[j]);
+			}
+			fe = (*simf)(xe, n);
+
+			// 用xe替換xh, 取代最壞的點
+			if (fe < fx[l]) {
+				for (j = 0; j < n; j++) {
+					x[h * n + j] = xe[j];
+				}
+				fx[h] = fe;
+			}
+			else {
+				// 用xt替換xh
+				for (j = 0; j < n; j++) {
+					x[h * n + j] = xt[j];
+				}
+				fx[h] = ft;
+			}
+		}
+		else if (ft <= fx[g]) {
+			// 用xt替換xh
+			for (j = 0; j < n; j++) {
+				x[h * n + j] = xt[j];
+			}
+			fx[h] = ft;
+		}
+		else {
+			if (ft <= fx[h]) {
+				// 用xt替換xh
+				for (j = 0; j < n; j++) {
+					x[h * n + j] = xt[j];
+				}
+				fx[h] = ft;
+			}
+			for (j = 0; j < n; j++) {
+				xe[j] = xc[j] + lam * (x[h * n + j] - xc[j]);
+			}
+			fe = (*simf)(xe, n);
+
+			// 單純形需要壓縮
+			if (fe > fx[h]) {
+				for (i = 0; i <= n; i++) {
+					for (j = 0; j < n; j++) {
+						x[i * n + j] = (x[i * n + j] + x[i * l + j]) * 0.5;
+					}
+					fx[i] = (*simf)(&x[i * n], n);
+				}
+			}
+			else {
+				for (j = 0; j < n; j++) {
+					x[h * n + j] = xe[j];
+				}
+				fx[h] = fe;
+			}
+		}
+		fc = ft = 0.0;
+
+		//求頂點的距離
+		for (i = 0; i <= n; i++) {
+			fc += fx[i];
+			ft += fx[i] * fx[i];
+		}
+		fc = fc * fc / (1.0 + n);
+		flag = (ft - fc) / n;
+	}
+
+	// 求所有頂點的重心做為作最優解
+	for (j = 0; j < n; j++) {
+		xopt[j] = 0.0;
+		for (i = 0; i <= n; i++) {
+			xopt[j] += x[i * n + j];
+		}
+		xopt[j] /= (n + 1.0);
+	}
+
+	xopt[n] = (*simf)(xopt, n);
+	free(xt);
+	free(xc);
+	free(xe);
+
+	return it;
+}
+
+// 目標函數
+// example: f=10*(x1-x0*x0)*(x1-x0*x0)+(2-x0)(3-x0)
+double simf(double* x, int n){
+	double y;
+	if (n != 2) {
+		return 0.0;
+	}
+
+	y = x[1] - x[0] * x[0];
+	y = 10.0 * y * y;
+	y += (2.0 - x[0]) * (3.0 - x[0]);
+
+	return y;
+}
+
+void main() {
+	int i, n;
+	double d, lam, alf, miu, tolerance, xopt[3], x[6], fx[3];
+
+	d = 2.0;	
+	n = 2;
+	lam = 0.5;
+	alf = 1.0;
+	miu = 1.5;
+	tolerance = 1.0e-30;
+
+	xopt[0] = 0.0;
+	xopt[1] = 0.0;
+
+	i = simp1(d, n, lam, alf, miu, x, fx, xopt, tolerance, 200);
+
+	printf("iterations times: i=%3d\n", i);
+	printf("\n");
+	printf("the last simplex points:\n");
+	for (i = 0; i <= 2; i++) {
+		printf("x(0)=%e  x(1)=%e  f=%e\n", x[i * 2], x[i * 2 + 1], fx[i]);
+	}
+	printf("\n");
+	printf("optimization points:\n");
+	printf("x(0)=%e  x(1)=%e  minf=%e\n", xopt[0], xopt[1], xopt[2]);
+}
