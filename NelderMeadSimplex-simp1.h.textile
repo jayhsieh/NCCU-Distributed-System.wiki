@@ -1,0 +1,3 @@
+#pragma once
+
+int simp1(double d, int n, double lam, double alf, double miu, double* x, double* fx, double* xopt, double eps, int itmax);
